@@ -15,11 +15,14 @@
     <span id="tools" class="tools" hidden>
       <input id="search" type="search" list="people-list" placeholder="Find a person" aria-label="Find a person" autocomplete="off">
       <datalist id="people-list"></datalist>
-      <span class="hint">Select a card to center the tree on that person. Select it again for details.</span>
+      <span class="hint">Select a card to center the tree on that person. Select it again for details, or to compare two people.</span>
       <button id="change-file" type="button" class="link-button">Choose a different file</button>
     </span>
     <span id="count" class="count"></span>
   </header>
+
+  <!-- Shown while choosing or showing a comparison of two people. -->
+  <div id="compare-bar" class="compare-bar" role="status" hidden></div>
 
   <!-- Start screen: shown every time the page opens. No file is built into the app. -->
   <section id="start" class="start">
@@ -61,6 +64,7 @@
   <script src="loader.js"></script>
   <script src="indexer.js"></script>
   <script src="validate.js"></script>
+  <script src="relate.js"></script>
   <script src="tree.js"></script>
   <script>
     (function () {

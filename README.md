@@ -11,7 +11,8 @@ A small web page that shows a family tree from a spreadsheet. You choose the fil
 3. The tree opens centered on one person. Select any card to center the tree on that person (parents above, siblings and partners beside, children below).
 4. Select the centered person again to open a side panel with their person ID, birth date, death date, marriage date(s) and notes. Click anywhere else, or press Esc, to close it.
 5. Use **Find a person** to jump to anyone by name.
-6. Use **Choose a different file** to go back to the start screen.
+6. To see how two people are connected, open the side panel for the first person and choose **Compare with…**. Then select a card or use **Find a person** to pick the second person. The page lists the people and steps between them (parent, child, married), including connections through marriage. For a blood connection it also says how many generations each person is below the common ancestor. If there is more than one connection, use **Previous** and **Next**. A picture of the path is planned.
+7. Use **Choose a different file** to go back to the start screen.
 
 ## Privacy
 
@@ -53,6 +54,7 @@ Other columns in the file are ignored.
 | `loader.js` | Reads the chosen Excel file or Google Sheet link |
 | `indexer.js` | Builds the people and union lookups |
 | `validate.js` | Date parsing helper used by the indexer |
+| `relate.js` | Finds how two people are connected (parents, children, marriages) |
 
 No build step. Two libraries load from cdnjs when the page opens: PapaParse (CSV) and SheetJS (Excel). Fonts load from Google Fonts.
 
@@ -69,5 +71,5 @@ Open `index.html` in a browser. If your browser blocks the Google Sheet option f
 
 ## Planned
 
-- Pick two people and show visually how they are related.
+- Draw the connection between two people as a picture (path view), and highlight it on the full tree.
 - Sign in with Google to open sheets shared with you by name.

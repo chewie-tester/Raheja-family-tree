@@ -19,6 +19,12 @@
  *
  * Clicking a card sets the URL hash to that person_id, which re-centers the
  * tree and closes the side panel; clicking the selected card again toggles it. Back/forward work within a visit. Nothing is stored between visits.
+ *
+ * Compare mode: "Compare with..." in the side bar makes the selected person
+ * Person A. A banner asks for a second person, chosen by selecting a card or
+ * with Find a person. The hash then holds both ids (A~B) and the stage shows
+ * how they are connected, using relate.js. The result view here is a plain
+ * list of people and steps; the path picture replaces it later.
  */
 (function () {
   'use strict';
@@ -29,6 +35,9 @@
   var M = null;          // lookup model built from the index
   var pending = [];      // connector jobs for the current render
   var focusId = null;
+  var compareFrom = null; // Person A while waiting for Person B
+  var cmp = null;         // { a, b, res, i } while a comparison is shown
+  var SHOW_GENERATION_FACTS = true;  // set to false to hide "N generations below" lines
 
   function $(s) { return document.querySelector(s); }
   function str(v) { return v == null ? '' : String(v).trim(); }
@@ -170,6 +179,11 @@
     var maiden = str(p.maiden_name), last = str(p.last_name);
     if (maiden && maiden.toLowerCase() !== last.toLowerCase()) box.appendChild(el('p', 'detail-sub', 'n\u00E9e ' + maiden));
 
+    var cb = el('button', 'detail-compare', 'Compare with\u2026');
+    cb.type = 'button';
+    cb.addEventListener('click', function () { startCompare(pid); });
+    box.appendChild(cb);
+
     var dl = el('dl', 'detail-list');
     dl.appendChild(detailRow('Person ID', pid));
     dl.appendChild(detailRow('Born', fmtDate(p.dob)));
@@ -253,6 +267,7 @@
     var stage = $('#stage');
     stage.replaceChildren();
     pending = [];
+    cmp = null;
     var p = M.byId.get(pid);
     if (!p) { stage.appendChild(el('p', 'empty', 'That person is not in the file.')); closePanel(); return; }
     focusId = pid;
@@ -348,6 +363,155 @@
     vp.scrollLeft += (cr.left + cr.width / 2) - (vr.left + vr.width / 2);
   }
 
+  /* ---------- compare mode ---------- */
+
+  function showBanner(text, buttons) {
+    var b = $('#compare-bar');
+    if (!b) return;
+    b.replaceChildren();
+    b.appendChild(el('span', 'compare-text', text));
+    buttons.forEach(function (x) {
+      var btn = el('button', 'link-button', x.label);
+      btn.type = 'button';
+      btn.addEventListener('click', x.fn);
+      b.appendChild(btn);
+    });
+    b.hidden = false;
+  }
+
+  function hideBanner() {
+    var b = $('#compare-bar');
+    if (b) { b.hidden = true; b.replaceChildren(); }
+    var s = $('#search');
+    if (s) s.placeholder = 'Find a person';
+  }
+
+  function waitingBanner(a, note) {
+    showBanner(note || ('Comparing ' + plainName(a) + ' with\u2026 Select a card or use Find a person to choose the second person.'),
+      [{ label: 'Cancel', fn: cancelCompare }]);
+  }
+
+  function startCompare(pid) {
+    var a = M && M.byId.get(pid);
+    if (!a) return;
+    if (cmp) {                       // coming from a result: show the tree again, same person
+      history.replaceState(null, '', location.pathname + location.search + '#' + pid);
+      render(pid);
+    }
+    closePanel();
+    compareFrom = pid;
+    $('#search').placeholder = 'Find the second person';
+    waitingBanner(a);
+  }
+
+  function cancelCompare() {
+    compareFrom = null;
+    hideBanner();
+  }
+
+  function pickSecond(bid) {
+    var aid = compareFrom || (cmp && cmp.a);
+    if (!aid || !bid) return;
+    if (bid === aid) {
+      waitingBanner(M.byId.get(aid), 'Choose someone other than ' + plainName(M.byId.get(aid)) + ' as the second person.');
+      return;
+    }
+    go(aid + '~' + bid);
+  }
+
+  function showCompare(aid, bid) {
+    var A = M.byId.get(aid), B = M.byId.get(bid);
+    closePanel();
+    compareFrom = null;
+    focusId = null;
+    cmp = { a: aid, b: bid, res: Relate.find(window.familyIndex, aid, bid), i: 0 };
+    document.title = plainName(A) + ' and ' + plainName(B) + ' \u2013 Family tree';
+    $('#search').placeholder = 'Compare ' + plainName(A) + ' with someone else';
+    showBanner(plainName(A) + ' and ' + plainName(B),
+      [{ label: 'Change second person', fn: function () { startCompare(aid); } },
+       { label: 'Back to tree', fn: function () { go(aid); } }]);
+    renderResult();
+  }
+
+  function gens(n) { return n + (n === 1 ? ' generation' : ' generations'); }
+
+  function stepWord(type) {
+    return type === 'up' ? '\u2191 parent' : type === 'down' ? '\u2193 child' : '= married';
+  }
+
+  function noConnectionText(res, A, B) {
+    var a = plainName(A), b = plainName(B);
+    if (res.reason === 'a-not-linked') return a + ' has no parents, partner or children recorded in this file, so no route can be found.';
+    if (res.reason === 'b-not-linked') return b + ' has no parents, partner or children recorded in this file, so no route can be found.';
+    if (res.reason === 'neither-linked') return 'Neither person has parents, partner or children recorded in this file.';
+    return 'These two people are not linked to the same family in this file.';
+  }
+
+  function generationFacts(c, A, B) {
+    if (!SHOW_GENERATION_FACTS || c.marriages || c.peaks.length !== 1) return '';
+    var pk = c.peaks[0];
+    var part = function (p, n) { return plainName(p) + (n ? ': ' + gens(n) + ' below the common ancestor' + (pk.partnerId ? 's' : '') : ' is the common ancestor'); };
+    return part(A, pk.up) + '. ' + part(B, pk.down) + '.';
+  }
+
+  function renderResult() {
+    var stage = $('#stage');
+    stage.replaceChildren();
+    pending = [];
+    var res = cmp.res, A = M.byId.get(cmp.a), B = M.byId.get(cmp.b);
+    var wrap = el('section', 'compare-result');
+    stage.appendChild(wrap);
+
+    if (!res.connected) {
+      wrap.appendChild(el('h2', null, 'No connection found in this file'));
+      wrap.appendChild(el('p', 'compare-note', noConnectionText(res, A, B)));
+      return;
+    }
+
+    var n = res.connections.length, c = res.connections[cmp.i];
+    wrap.appendChild(el('h2', null, 'How ' + plainName(A) + ' and ' + plainName(B) + ' are connected'));
+
+    if (n > 1) {
+      var nav = el('div', 'compare-nav');
+      var prev = el('button', 'btn-small', 'Previous');
+      var next = el('button', 'btn-small', 'Next');
+      prev.type = next.type = 'button';
+      prev.addEventListener('click', function () { cmp.i = (cmp.i + n - 1) % n; renderResult(); });
+      next.addEventListener('click', function () { cmp.i = (cmp.i + 1) % n; renderResult(); });
+      nav.append(prev, el('span', null, 'Connection ' + (cmp.i + 1) + ' of ' + n), next);
+      wrap.appendChild(nav);
+    }
+
+    var steps = c.length + (c.length === 1 ? ' step' : ' steps');
+    wrap.appendChild(el('p', 'compare-note', steps + (c.marriages ? ', including a marriage.' : ', through parents and children only.')));
+    var facts = generationFacts(c, A, B);
+    if (facts) wrap.appendChild(el('p', 'compare-note', facts));
+
+    var peakAt = {};
+    c.peaks.forEach(function (pk) { peakAt[pk.index] = pk; });
+    var last = c.nodes.length - 1;
+    var ol = el('ol', 'chain');
+    c.nodes.forEach(function (id, i) {
+      var p = M.byId.get(id);
+      var li = el('li', 'chain-node');
+      var card = makeCard(p, 'path');
+      var tags = [];
+      if (i === 0) tags.push('A');
+      if (i === last) tags.push('B');
+      if (peakAt[i]) {
+        tags.push('Common ancestor');
+        var partner = peakAt[i].partnerId && M.byId.get(peakAt[i].partnerId);
+        if (partner) card.appendChild(el('span', 'sub', 'with ' + plainName(partner)));
+      }
+      if (i === 0 || i === last) card.classList.add('endpoint');
+      if (tags.length) card.insertBefore(el('span', 'tag', tags.join(' \u00B7 ')), card.firstChild);
+      li.appendChild(card);
+      ol.appendChild(li);
+      if (i < c.edges.length) ol.appendChild(el('li', 'chain-step', stepWord(c.edges[i].type)));
+    });
+    wrap.appendChild(ol);
+  }
+
   /* ---------- search ---------- */
 
   function searchLabel(p, counts) {
@@ -392,7 +556,10 @@
       searchBound = true;
       input.addEventListener('change', function () {
         var id = searchLookup.get(input.value);
-        if (id) { go(id); input.value = ''; input.blur(); }
+        if (id) {
+          if (compareFrom || cmp) pickSecond(id); else go(id);
+          input.value = ''; input.blur();
+        }
       });
     }
   }
@@ -400,7 +567,7 @@
   /* ---------- routing and start ---------- */
 
   function go(pid) {
-    if (location.hash.slice(1) === pid) render(pid);
+    if (location.hash.slice(1) === pid) route();
     else location.hash = pid;
   }
 
@@ -416,6 +583,10 @@
   function route() {
     if (!M) return;
     var h = decodeURIComponent(location.hash.slice(1));
+    var ids = h.split('~');
+    if (ids.length === 2 && ids[0] !== ids[1] && M.byId.has(ids[0]) && M.byId.has(ids[1])) { showCompare(ids[0], ids[1]); return; }
+    compareFrom = null;
+    hideBanner();
     render(M.byId.has(h) ? h : defaultStart());
   }
 
@@ -424,6 +595,9 @@
     M = null;
     pending = [];
     focusId = null;
+    compareFrom = null;
+    cmp = null;
+    hideBanner();
     searchLookup = new Map();
     $('#stage').replaceChildren();
     $('#people-list').replaceChildren();
@@ -451,6 +625,7 @@
     var t = e.target;
     var card = t.closest && t.closest('#stage .card');
     if (card) {
+      if (compareFrom) { pickSecond(card.dataset.pid); return; }
       if (card.dataset.pid === focusId) { if (panelOpen) closePanel(); else openPanel(); }
       else go(card.dataset.pid);
       return;
@@ -459,7 +634,9 @@
     closePanel();
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && panelOpen) closePanel(true);
+    if (e.key !== 'Escape') return;
+    if (panelOpen) closePanel(true);
+    else if (compareFrom) cancelCompare();
   });
 
   window.FamilyTree = { start: start, reset: reset, render: render, redraw: draw, closePanel: closePanel, get focusId() { return focusId; } };
