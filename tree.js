@@ -365,11 +365,12 @@
 
   /* ---------- compare mode ---------- */
 
-  function showBanner(text, buttons) {
+  function showBanner(text, buttons, extra) {
     var b = $('#compare-bar');
     if (!b) return;
     b.replaceChildren();
     b.appendChild(el('span', 'compare-text', text));
+    if (extra) b.appendChild(el('span', 'compare-extra', extra));   // hidden on phones
     buttons.forEach(function (x) {
       var btn = el('button', 'link-button', x.label);
       btn.type = 'button';
@@ -387,8 +388,9 @@
   }
 
   function waitingBanner(a, note) {
-    showBanner(note || ('Comparing ' + plainName(a) + ' with\u2026 Select a card or use Find a person to choose the second person.'),
-      [{ label: 'Cancel', fn: cancelCompare }]);
+    showBanner(note || ('Comparing ' + plainName(a) + ' with\u2026'),
+      [{ label: 'Cancel', fn: cancelCompare }],
+      note ? '' : 'Select a card or use Find a person to choose the second person.');
   }
 
   function startCompare(pid) {
