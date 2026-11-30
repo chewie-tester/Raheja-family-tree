@@ -312,4 +312,18 @@ body {
   .bar .hint, #change-file, .bar .count { display: none; }
   .compare-bar { padding: 6px 14px; gap: 2px 12px; font-size: 13px; }
   .compare-extra { display: none; }
+
+  /* compare result: fit the screen width and wrap the commentary */
+  #stage:has(.compare-result) {
+    width: 100%;
+    min-width: 0;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .compare-result { width: 100%; min-width: 0; }
+  .compare-result h2 { font-size: 19px; overflow-wrap: anywhere; }
+  .compare-note { overflow-wrap: anywhere; }
+  .chain { width: 100%; }
+  .chain .card { width: 100%; max-width: 280px; }
+  .chain-step { overflow-wrap: anywhere; }
 }
