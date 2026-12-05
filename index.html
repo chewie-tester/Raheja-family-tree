@@ -37,15 +37,6 @@
       </label>
     </div>
 
-    <div class="choice">
-      <h3>Google Sheet</h3>
-      <p>Paste the sheet&rsquo;s link. The sheet must be shared as &ldquo;Anyone with the link can view&rdquo;.</p>
-      <div class="link-row">
-        <input id="sheet-link" type="url" placeholder="https://docs.google.com/spreadsheets/d/..." aria-label="Google Sheet link" autocomplete="off">
-        <button id="open-link" type="button" class="btn">Open</button>
-      </div>
-    </div>
-
     <p id="start-error" class="start-error" role="alert" hidden></p>
     <p id="start-busy" class="start-busy" hidden>Loading&hellip;</p>
   </section>
@@ -107,16 +98,8 @@
         e.target.value = '';
       });
 
-      function openLink() {
-        var link = $('sheet-link').value;
-        run(function () { return Loader.loadFromLink(link); });
-      }
-      $('open-link').addEventListener('click', openLink);
-      $('sheet-link').addEventListener('keydown', function (e) { if (e.key === 'Enter') openLink(); });
-
       $('change-file').addEventListener('click', function () {
         FamilyTree.reset();
-        $('sheet-link').value = '';
         showError('');
         showStart();
       });

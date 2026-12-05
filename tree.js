@@ -23,8 +23,11 @@
  * Compare mode: "Compare with..." in the side bar makes the selected person
  * Person A. A banner asks for a second person, chosen by selecting a card or
  * with Find a person. The hash then holds both ids (A~B) and the stage shows
- * how they are connected, using relate.js. The result view here is a plain
- * list of people and steps; the path picture replaces it later.
+ * how they are connected, using relate.js. The result is drawn on the family tree:
+ * common ancestor(s) on top, one column per side, the path bold and everyone else
+ * folded into dashed chips that expand in place. A connection that goes through a
+ * marriage cannot be drawn that way, so it shows as one chain with a double red
+ * marriage line.
  */
 (function () {
   'use strict';
@@ -437,8 +440,147 @@
 
   function gens(n) { return n + (n === 1 ? ' generation' : ' generations'); }
 
-  function stepWord(type) {
-    return type === 'up' ? '\u2191 parent' : type === 'down' ? '\u2193 child' : '= married';
+  /* ---------- path picture ---------- */
+
+  // One card on the path. kind: 'a' or 'b' for the two chosen people, else null.
+  // tagText is the small badge above the name (A, B or Common ancestor).
+  function pathCard(id, kind, tagText) {
+    var p = M.byId.get(id);
+    var card = makeCard(p, 'path');
+    if (kind) card.classList.add('path-' + kind);
+    var gen = str(p.generation);
+    if (gen) card.appendChild(el('span', 'sub gen', gen));
+    if (tagText) card.insertBefore(el('span', 'tag tag-' + (kind || 'anc'), tagText), card.firstChild);
+    return card;
+  }
+
+  // The step between two cards. In the horizontal layout it is a labelled line;
+  // in the vertical (phone) layout the same element turns on its side with CSS.
+  function connector(type) {
+    var c = el('div', 'conn' + (type === 'marriage' ? ' conn-marriage' : ''));
+    c.appendChild(el('span', 'conn-label', type === 'up' ? '\u2191 parent' : type === 'down' ? '\u2193 child' : 'married'));
+    c.appendChild(el('i'));
+    return c;
+  }
+
+  function firstName(p) { return str(p.first_name) || 'Unnamed'; }
+
+  // The common ancestor (or couple) at the top of a blood connection.
+  function ancestorBlock(c) {
+    var n = c.nodes, last = n.length - 1, pk = c.peaks[0], i = pk.index;
+    var kind = i === 0 ? 'a' : i === last ? 'b' : null;
+    var top = el('div', 'path-anc');
+    if (!kind) top.appendChild(el('span', 'tag tag-anc', pk.partnerId ? 'Common ancestors' : 'Common ancestor'));
+    var cards = el('div', 'path-anc-cards');
+    cards.appendChild(pathCard(n[i], kind, kind ? kind.toUpperCase() : null));
+    if (pk.partnerId && M.byId.has(pk.partnerId)) cards.appendChild(pathCard(pk.partnerId, null, null));
+    top.appendChild(cards);
+    return top;
+  }
+
+  // A dashed chip such as "+2 siblings". Selecting it shows those people, faded, in place.
+  function chipFor(list, one, many, row) {
+    if (!list.length) return null;
+    var sorted = orderPeople(list), n = sorted.length;
+    var word = n === 1 ? one : many;
+    var box = el('div', 'chip-box');
+    var chip = el('button', 'chip', '+' + n + ' ' + word);
+    chip.type = 'button';
+    chip.setAttribute('aria-expanded', 'false');
+    var panel = el('div', 'fade-list' + (row ? ' fade-row' : ''));
+    panel.hidden = true;
+    sorted.forEach(function (p) {
+      var card = pathCard(str(p.person_id), null, null);
+      card.classList.add('fade');
+      panel.appendChild(card);
+    });
+    chip.addEventListener('click', function () {
+      var open = panel.hidden;
+      panel.hidden = !open;
+      chip.setAttribute('aria-expanded', String(open));
+      chip.textContent = (open ? 'Hide ' : '+') + n + ' ' + word;
+    });
+    box.append(chip, panel);
+    return box;
+  }
+
+  // The common ancestor's other children (everyone below them who is not on the path).
+  function otherChildren(peakId, onPath) {
+    var seen = new Set(), out = [];
+    (M.unionsOf.get(peakId) || []).forEach(function (u) {
+      (M.kids.get(str(u.union_id)) || []).forEach(function (k) {
+        var id = str(k.person_id);
+        if (!onPath.has(id) && !seen.has(id)) { seen.add(id); out.push(k); }
+      });
+    });
+    return out;
+  }
+
+  function siblingsOffPath(id, onPath) {
+    var uid = str(M.byId.get(id).parent_union_id);
+    return (M.kids.get(uid) || []).filter(function (s) { return !onPath.has(str(s.person_id)); });
+  }
+
+  // "On the tree" view: the same path in the family layout, path bold, everyone else
+  // folded into chips. Only for connections through parents and children.
+  function renderTree(wrap, c) {
+    var n = c.nodes, last = n.length - 1, pk = c.peaks[0], i = pk.index;
+    var aId = n[0], bId = n[last], onPath = new Set(n);
+    var pic = el('div', 'path-pic tree-pic');
+    var top = ancestorBlock(c);
+    var others = chipFor(otherChildren(n[i], onPath), 'other child', 'other children', true);
+    if (others) top.appendChild(others);
+    pic.appendChild(top);
+
+    var sides = [n.slice(0, i).reverse(), n.slice(i + 1)].filter(function (ids) { return ids.length; });
+    if (sides.length) {
+      pic.appendChild(el('div', 'path-drop'));
+      var cols = el('div', 'tcols');
+      sides.forEach(function (ids) {
+        var endId = ids[ids.length - 1];
+        var col = el('div', 'tcol side-' + (endId === aId ? 'a' : 'b'));
+        col.appendChild(el('div', 'branch-label', firstName(M.byId.get(endId)) + '\u2019s side'));
+        ids.forEach(function (id, j) {
+          col.appendChild(el('div', 'tline'));
+          var k = id === aId ? 'a' : id === bId ? 'b' : null;
+          var card = pathCard(id, k, k ? k.toUpperCase() : null);
+          card.classList.add('on-path');
+          var level = el('div', 'tlevel');
+          level.appendChild(card);
+          if (j > 0) {
+            var cb = chipFor(siblingsOffPath(id, onPath), 'sibling', 'siblings', false);
+            if (cb) level.appendChild(cb);
+          }
+          col.appendChild(level);
+        });
+        cols.appendChild(col);
+      });
+      pic.appendChild(cols);
+    }
+    wrap.appendChild(pic);
+  }
+
+  // Connection that includes a marriage: one chain in path order, with the
+  // marriage step drawn differently from parent and child steps.
+  function renderLinear(wrap, c) {
+    var n = c.nodes, last = n.length - 1;
+    var peakAt = {};
+    c.peaks.forEach(function (pk) { peakAt[pk.index] = pk; });
+    var pic = el('div', 'path-pic path-linear');
+    var side = el('div', 'branch-wrap');
+    var row = el('div', 'branch');
+    n.forEach(function (id, i) {
+      var kind = i === 0 ? 'a' : i === last ? 'b' : null;
+      var tag = kind ? kind.toUpperCase() : (peakAt[i] ? 'Common ancestor' : null);
+      var card = pathCard(id, kind, tag);
+      var pk = peakAt[i];
+      if (pk && !kind && pk.partnerId && M.byId.get(pk.partnerId)) card.appendChild(el('span', 'sub', 'with ' + plainName(M.byId.get(pk.partnerId))));
+      row.appendChild(card);
+      if (i < c.edges.length) row.appendChild(connector(c.edges[i].type));
+    });
+    side.appendChild(row);
+    pic.appendChild(side);
+    wrap.appendChild(pic);
   }
 
   function noConnectionText(res, A, B) {
@@ -489,29 +631,14 @@
     var facts = generationFacts(c, A, B);
     if (facts) wrap.appendChild(el('p', 'compare-note', facts));
 
-    var peakAt = {};
-    c.peaks.forEach(function (pk) { peakAt[pk.index] = pk; });
-    var last = c.nodes.length - 1;
-    var ol = el('ol', 'chain');
-    c.nodes.forEach(function (id, i) {
-      var p = M.byId.get(id);
-      var li = el('li', 'chain-node');
-      var card = makeCard(p, 'path');
-      var tags = [];
-      if (i === 0) tags.push('A');
-      if (i === last) tags.push('B');
-      if (peakAt[i]) {
-        tags.push('Common ancestor');
-        var partner = peakAt[i].partnerId && M.byId.get(peakAt[i].partnerId);
-        if (partner) card.appendChild(el('span', 'sub', 'with ' + plainName(partner)));
-      }
-      if (i === 0 || i === last) card.classList.add('endpoint');
-      if (tags.length) card.insertBefore(el('span', 'tag', tags.join(' \u00B7 ')), card.firstChild);
-      li.appendChild(card);
-      ol.appendChild(li);
-      if (i < c.edges.length) ol.appendChild(el('li', 'chain-step', stepWord(c.edges[i].type)));
-    });
-    wrap.appendChild(ol);
+    var blood = !c.marriages && c.peaks.length === 1;
+    if (blood) renderTree(wrap, c);
+    else renderLinear(wrap, c);
+
+    var legend = blood
+      ? 'A and B mark the two people. The path is bold and everyone else is faded. Select a dashed chip to show the people it holds.'
+      : 'A and B mark the two people. A plain line is a parent or child step. A double red line is a marriage.';
+    wrap.appendChild(el('p', 'path-legend', legend));
   }
 
   /* ---------- search ---------- */
